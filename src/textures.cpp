@@ -1,5 +1,6 @@
 #include "textures.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
