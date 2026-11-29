@@ -17,9 +17,14 @@ public:
     void Unload();
     bool Ready() const { return ready; }
 
-    // Pro Frame: Ambient-Loop, Herzschlag, Monsteratmen
+    // Pro Frame: Ambient-Loop, Herzschlag, Monsteratmen.
+    // monsterVisible = Sichtlinie zum Monster; ohne Sichtlinie klingt das
+    // Atmen gedaempft, weil eine Wand dazwischen liegt.
     void Update(float dt, Vector3 listenerPosition, Vector3 listenerForward,
-                Vector3 monsterPosition, bool monsterActive);
+                Vector3 monsterPosition, bool monsterActive, bool monsterVisible);
+
+    // Effektlautstaerke (Optionsmenue), 0..1
+    void SetSfxGain(float gain);
 
     void PlayFootstep(float volume, float pitch);
     void PlayKeycardPickup();
@@ -31,6 +36,10 @@ public:
     void PlayDeath();
     void PlayJumpscare();
     void PlayMonsterRoar(Vector3 monsterPosition, Vector3 listenerPosition,
+                         Vector3 listenerForward);
+
+    // Schwerer Schritt des Monsters, raeumlich positioniert.
+    void PlayMonsterStep(Vector3 source, Vector3 listenerPosition,
                          Vector3 listenerForward);
 
     void StopAll();
@@ -45,6 +54,7 @@ private:
     Sound footstep[3]{};
     Sound heartbeat[2]{};
     Sound breath{};
+    Sound monsterStep[2]{};
     Sound creak[3]{};
     Sound keycard{};
     Sound battery{};
@@ -60,4 +70,5 @@ private:
     float heartbeatTimer = 0.0f;
     float creakTimer = 6.0f;
     float breathVolume = 0.0f;
+    float sfxGain = 1.0f;
 };

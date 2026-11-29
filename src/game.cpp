@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "config.h"
+#include "settings.h"
 #include "textures.h"
 #include "utils.h"
 
@@ -41,10 +43,17 @@ int MenuInput(int& index, int count)
 // ---------------------------------------------------------------------------
 bool Game::Init()
 {
+    activeGame = this;
+    settings::Load();
+
     // Kein MSAA: die 3D-Szene wird ohnehin in eine Render-Textur gezeichnet und
     // danach nachbearbeitet. Das spart Speicher und laeuft auch auf schwachen
     // oder virtuellen GPUs, die kein Multisampling anbieten.
-    SetConfigFlags(FLAG_VSYNC_HINT);
+    unsigned int flags = 0;
+    if (settings::Current().vsync) flags |= FLAG_VSYNC_HINT;
+    if (settings::Current().fullscreen) flags |= FLAG_FULLSCREEN_MODE;
+    SetConfigFlags(flags);
+
     InitWindow(cfg::SCREEN_WIDTH, cfg::SCREEN_HEIGHT, cfg::WINDOW_TITLE);
 
     if (!IsWindowReady())
@@ -58,35 +67,89 @@ bool Game::Init()
     SetTargetFPS(cfg::TARGET_FPS);
     SetTraceLogLevel(LOG_INFO);
 
+    // Ab hier sofort etwas zeichnen: der Aufbau von Level und Klaengen dauert
+    // einige Sekunden, in denen das Fenster sonst schwarz bleibt.
+    DrawLoading(0.02f, "Initialisierung");
+
     textures::Load();
+    DrawLoading(0.12f, "Oberflaechen");
 
     if (!lighting.Load()) return false;
+    DrawLoading(0.16f, "Shader");
 
     if (!postfx.Init(cfg::SCREEN_WIDTH, cfg::SCREEN_HEIGHT))
         TraceLog(LOG_WARNING, "PostFX nicht verfuegbar - spiele ohne Nachbearbeitung");
+    postfx.SetFilmLook(settings::Current().filmGrain);
+    DrawLoading(0.20f, "Nachbearbeitung");
 
     if (!level.Load(lighting.GetShader())) return false;
+    DrawLoading(0.72f, "Krankenhaus");
+
     if (!monster.Load(lighting.GetShader())) return false;
+    DrawLoading(0.80f, "Monster");
 
     monster.Reset(level.monsterStart, level);
     player.Reset(level.playerStart, 0.0f);
 
     font = ui::LoadFont();
-    audio.Init();   // ohne Audiogeraet laeuft das Spiel trotzdem
+    DrawLoading(0.84f, "Schrift");
 
-    mainMenuItems = {"NEUE NACHT", "STEUERUNG", "BEENDEN"};
-    pauseMenuItems = {"FORTSETZEN", "NEUSTART", "HAUPTMENUE"};
+    // Die Sound-Synthese meldet ihren Fortschritt selbst (0.86 .. 0.98).
+    SetLoadProgressHandler(&Game::LoadProgressCallback);
+    audio.Init();   // ohne Audiogeraet laeuft das Spiel trotzdem
+    SetLoadProgressHandler(nullptr);
+
+    ApplySettings();
+    DrawLoading(1.0f, "Fertig");
+
+    mainMenuItems = {"NEUE NACHT", "STEUERUNG", "EINSTELLUNGEN", "BEENDEN"};
+    pauseMenuItems = {"FORTSETZEN", "NEUSTART", "EINSTELLUNGEN", "HAUPTMENUE"};
     endMenuItems = {"NEUSTART", "HAUPTMENUE"};
 
     state = State::Menu;
     menuIndex = 0;
     fade = 1.0f;
+    hintActive = !settings::Current().warningSeen;
 
     DisableCursor();
     EnableCursor();   // Menue: Maus sichtbar
 
     initialized = true;
     return true;
+}
+
+Game* Game::activeGame = nullptr;
+
+void Game::LoadProgressCallback(float fraction, const char* label)
+{
+    if (activeGame) activeGame->DrawLoading(fraction, label);
+}
+
+// Ein einzelnes, sofort sichtbares Bild waehrend des Aufbaus.
+void Game::DrawLoading(float progress, const char* label)
+{
+    BeginDrawing();
+    ClearBackground(Color{4, 5, 6, 255});
+    ui::DrawLoadingScreen(font, label, progress, static_cast<float>(GetTime()));
+    EndDrawing();
+}
+
+// Einstellungen auf die laufenden Systeme anwenden.
+void Game::ApplySettings()
+{
+    const Settings& s = settings::Current();
+
+    SetMasterVolume(s.masterVolume);
+    audio.SetSfxGain(s.sfxVolume);
+    player.SetLookSensitivity(s.mouseSensitivity);
+    player.SetBaseFieldOfView(s.fieldOfView);
+
+    if (s.fullscreen != IsWindowFullscreen()) ToggleFullscreen();
+
+    if (s.vsync) SetWindowState(FLAG_VSYNC_HINT);
+    else ClearWindowState(FLAG_VSYNC_HINT);
+
+    postfx.SetFilmLook(s.filmGrain);
 }
 
 void Game::Shutdown()
@@ -138,6 +201,7 @@ void Game::Update(float dt)
     {
         case State::Menu: UpdateMenu(); break;
         case State::Controls: UpdateControls(); break;
+        case State::Options: UpdateOptions(); break;
         case State::Playing: UpdatePlaying(dt); break;
         case State::Panic: UpdatePanic(dt); break;
         case State::Paused: UpdatePaused(); break;
@@ -146,10 +210,11 @@ void Game::Update(float dt)
     }
 
     // Ambient und ferne Geraeusche laufen auch in Menues/Pausen weiter.
-    if (state == State::Menu || state == State::Controls || state == State::Paused)
+    if (state == State::Menu || state == State::Controls || state == State::Options ||
+        state == State::Paused)
     {
         const Camera3D camera = CurrentCamera();
-        audio.Update(dt, camera.position, CameraForward(camera), monster.Position(), false);
+        audio.Update(dt, camera.position, CameraForward(camera), monster.Position(), false, true);
     }
 }
 
@@ -158,6 +223,20 @@ void Game::Update(float dt)
 // ---------------------------------------------------------------------------
 void Game::UpdateMenu()
 {
+    // Warnhinweis beim ersten Start: eine Taste, dann geht es ins Menue.
+    if (hintActive)
+    {
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) ||
+            IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ESCAPE))
+        {
+            hintActive = false;
+            settings::Current().warningSeen = true;
+            settings::Save();
+            audio.PlayUiClick();
+        }
+        return;
+    }
+
     const int action = MenuInput(menuIndex, static_cast<int>(mainMenuItems.size()));
     if (action == 1) audio.PlayUiClick();
 
@@ -168,6 +247,11 @@ void Game::UpdateMenu()
         {
             case 0: StartRun(); break;
             case 1: state = State::Controls; break;
+            case 2:
+                optionsReturn = State::Menu;
+                optionsIndex = 0;
+                state = State::Options;
+                break;
             default: shouldClose = true; break;
         }
     }
@@ -200,6 +284,12 @@ void Game::UpdatePaused()
                 DisableCursor();
                 break;
             case 1: StartRun(); break;
+            case 2:
+                optionsReturn = State::Paused;
+                optionsIndex = 0;
+                state = State::Options;
+                EnableCursor();
+                break;
             default: ReturnToMenu(); break;
         }
     }
@@ -247,6 +337,77 @@ void Game::UpdateWon()
 
     if (IsKeyPressed(KEY_R)) StartRun();
     if (IsKeyPressed(KEY_ESCAPE)) ReturnToMenu();
+}
+
+// ---------------------------------------------------------------------------
+//  Einstellungen
+// ---------------------------------------------------------------------------
+void Game::UpdateOptions()
+{
+    constexpr int kRows = 10;
+
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S))
+    {
+        optionsIndex = (optionsIndex + 1) % kRows;
+        audio.PlayUiClick();
+    }
+    else if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W))
+    {
+        optionsIndex = (optionsIndex + kRows - 1) % kRows;
+        audio.PlayUiClick();
+    }
+    else if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A))
+    {
+        AdjustOption(-1);
+    }
+    else if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D))
+    {
+        AdjustOption(1);
+    }
+    else if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))
+    {
+        // ENTER schaltet Schalter um und verlaesst die Seite beim letzten Punkt.
+        if (optionsIndex >= 4 && optionsIndex <= 8) AdjustOption(1);
+        else if (optionsIndex == kRows - 1) LeaveOptions();
+    }
+
+    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE))
+        LeaveOptions();
+}
+
+void Game::AdjustOption(int direction)
+{
+    Settings& s = settings::Current();
+    const float step = static_cast<float>(direction);
+
+    switch (optionsIndex)
+    {
+        case 0: s.masterVolume = Clamp(s.masterVolume + 0.05f * step, 0.0f, 1.0f); break;
+        case 1: s.sfxVolume = Clamp(s.sfxVolume + 0.05f * step, 0.0f, 1.0f); break;
+        case 2: s.mouseSensitivity = Clamp(s.mouseSensitivity + 0.10f * step, 0.3f, 2.5f); break;
+        case 3: s.fieldOfView = Clamp(s.fieldOfView + 2.0f * step, 60.0f, 100.0f); break;
+        case 4: s.fullscreen = !s.fullscreen; break;
+        case 5: s.vsync = !s.vsync; break;
+        case 6: s.reduceFlashing = !s.reduceFlashing; break;
+        case 7: s.cameraShake = !s.cameraShake; break;
+        case 8: s.filmGrain = !s.filmGrain; break;
+        default: return;
+    }
+
+    ApplySettings();
+    settings::Save();
+    audio.PlayUiClick();
+}
+
+void Game::LeaveOptions()
+{
+    settings::Save();
+    audio.PlayUiClick();
+    state = optionsReturn;
+    menuIndex = 0;
+
+    if (state == State::Playing) DisableCursor();
+    else EnableCursor();
 }
 
 // ---------------------------------------------------------------------------
@@ -317,7 +478,7 @@ void Game::UpdatePanic(float dt)
     // Bedrohung hoch halten, damit Herzschlag und Shader anschlagen.
     danger = 0.72f;
     player.SetDanger(0.72f);
-    audio.Update(dt, player.EyePosition(), player.Forward(), monster.Position(), true);
+    audio.Update(dt, player.EyePosition(), player.Forward(), monster.Position(), true, true);
 
     if (panicTimer >= kPanicDuration) Die();
 }
@@ -353,6 +514,15 @@ void Game::WinGame()
 // ---------------------------------------------------------------------------
 void Game::UpdatePlaying(float dt)
 {
+    // Fenster im Hintergrund: anhalten statt weiterlaufen zu lassen.
+    if (introTimer > 1.0f && !IsWindowFocused())
+    {
+        state = State::Paused;
+        menuIndex = 0;
+        EnableCursor();
+        return;
+    }
+
     runTime += dt;
     introTimer += dt;
     fade = std::max(0.0f, fade - dt * 0.55f);
@@ -383,6 +553,18 @@ void Game::UpdatePlaying(float dt)
     if (monster.SpottedThisFrame())
         audio.PlayMonsterRoar(monster.Position(), player.EyePosition(), player.Forward());
 
+    // Schwere Schritte: verraten, wo das Monster laeuft, auch wenn man es nicht sieht.
+    const float monsterSpeed = monster.CurrentSpeed();
+    if (monsterSpeed > 0.25f)
+    {
+        monsterStepTimer -= dt * monsterSpeed;
+        if (monsterStepTimer <= 0.0f)
+        {
+            monsterStepTimer = 1.35f;
+            audio.PlayMonsterStep(monster.Position(), player.EyePosition(), player.Forward());
+        }
+    }
+
     HandleInteraction(input.interactPressed);
     UpdateDanger(dt);
 
@@ -395,7 +577,9 @@ void Game::UpdatePlaying(float dt)
         return;
     }
 
-    audio.Update(dt, player.EyePosition(), player.Forward(), monster.Position(), true);
+    const bool monsterVisible = level.HasLineOfSight(player.EyePosition(), monster.Position());
+    audio.Update(dt, player.EyePosition(), player.Forward(), monster.Position(), true,
+                 monsterVisible);
 
     if (IsKeyPressed(KEY_ESCAPE))
     {
@@ -587,6 +771,13 @@ void Game::DrawWorld(const Camera3D& camera)
 
 void Game::Draw()
 {
+    // Nach Fenstergroessenaenderung (Vollbild, Resize) die Render-Textur anpassen.
+    if (postfx.Ready() && (postfx.Width() != GetScreenWidth() ||
+                           postfx.Height() != GetScreenHeight()))
+        postfx.Resize(GetScreenWidth(), GetScreenHeight());
+
+    const Settings& prefs = settings::Current();
+
     BeginDrawing();
     ClearBackground(Color{2, 3, 4, 255});
 
@@ -598,7 +789,7 @@ void Game::Draw()
     if (state == State::Dead && deathTimer < kScareDuration)
     {
         const float scare = 1.0f - deathTimer / kScareDuration;
-        const float jitter = 0.14f * scare;
+        const float jitter = prefs.cameraShake ? 0.14f * scare : 0.0f;
         camera.position.x += RandomRange(-jitter, jitter);
         camera.position.y += RandomRange(-jitter, jitter);
         camera.target.x += RandomRange(-jitter, jitter);
@@ -612,16 +803,24 @@ void Game::Draw()
     if (state == State::Panic)
     {
         const float k = Clamp(panicTimer / kPanicDuration, 0.0f, 1.0f);
-        const float jitter = 0.02f + 0.09f * k;
+        const float jitter = prefs.cameraShake ? (0.02f + 0.09f * k) : 0.0f;
         camera.position.x += RandomRange(-jitter, jitter);
         camera.position.y += RandomRange(-jitter, jitter);
         camera.fovy += 8.0f * k;
         forward = CameraForward(camera);
 
-        // Die Lampe flackert unregelmaessig und faellt zum Ende hin fast aus.
-        const float blink = std::sin(time * 73.0f) * std::sin(time * 31.0f + 1.7f);
-        flicker = (blink > 0.0f) ? 1.0f : 0.12f;
-        flicker *= 1.0f - 0.45f * k;
+        if (prefs.reduceFlashing)
+        {
+            // Kein Stroboskop: die Lampe wird nur langsam dunkler.
+            flicker = 1.0f - 0.5f * k;
+        }
+        else
+        {
+            // Die Lampe flackert unregelmaessig und faellt zum Ende hin fast aus.
+            const float blink = std::sin(time * 73.0f) * std::sin(time * 31.0f + 1.7f);
+            flicker = (blink > 0.0f) ? 1.0f : 0.12f;
+            flicker *= 1.0f - 0.45f * k;
+        }
     }
 
     lighting.SetTime(time);
@@ -726,8 +925,12 @@ void Game::DrawOverlay(const Camera3D& camera)
 
             // Aussetzer wie bei einem sterbenden Leuchtmittel: harte schwarze
             // Frames, die zum Sprung hin laenger werden. HUD bleibt aus.
-            const float blink = std::sin(time * 61.0f) * std::sin(time * 23.0f + 0.9f);
-            const float blackout = (blink > 0.0f) ? 0.0f : 1.0f;
+            float blackout = 0.30f;
+            if (!settings::Current().reduceFlashing)
+            {
+                const float blink = std::sin(time * 61.0f) * std::sin(time * 23.0f + 0.9f);
+                blackout = (blink > 0.0f) ? 0.0f : 1.0f;
+            }
             DrawRectangle(0, 0, static_cast<int>(screenWidth), static_cast<int>(screenHeight),
                           Color{0, 0, 0,
                                 static_cast<unsigned char>(165.0f * blackout * (0.45f + 0.55f * k))});
@@ -749,11 +952,42 @@ void Game::DrawOverlay(const Camera3D& camera)
         case State::Menu:
             ui::DrawMenu(font, "STATION 7", "Nachtschicht in Fluegel B", mainMenuItems, menuIndex,
                          "W/S oder Pfeiltasten - ENTER", time);
+            if (hintActive) ui::DrawWarning(font, time);
             break;
 
         case State::Controls:
             ui::DrawControls(font, time);
             break;
+
+        case State::Options:
+        {
+            const Settings& s = settings::Current();
+            const std::vector<std::string> labels = {
+                "GESAMTLAUTSTAERKE", "EFFEKTE", "MAUS-EMPFINDLICHKEIT", "SICHTFELD",
+                "VOLLBILD", "VSYNC", "FLACKERN REDUZIEREN",
+                "KAMERA-SCHUETTELN", "FILMKORN", "ZURUECK"
+            };
+
+            char sensitivity[16] = {};
+            std::snprintf(sensitivity, sizeof(sensitivity), "%.1fx", s.mouseSensitivity);
+
+            const std::vector<std::string> values = {
+                std::to_string(static_cast<int>(s.masterVolume * 100.0f)) + "%",
+                std::to_string(static_cast<int>(s.sfxVolume * 100.0f)) + "%",
+                sensitivity,
+                std::to_string(static_cast<int>(s.fieldOfView)),
+                s.fullscreen ? "AN" : "AUS",
+                s.vsync ? "AN" : "AUS",
+                s.reduceFlashing ? "AN" : "AUS",
+                s.cameraShake ? "AN" : "AUS",
+                s.filmGrain ? "AN" : "AUS",
+                ""
+            };
+
+            ui::DrawOptions(font, labels, values, optionsIndex,
+                            "Pfeile aendern - ENTER bestaetigt - ESC zurueck", time);
+            break;
+        }
 
         case State::Dead:
         {
@@ -767,8 +1001,10 @@ void Game::DrawOverlay(const Camera3D& camera)
 
                 // Roter Blitz, der langsam auslaeuft (dezent, damit die Fratze
                 // sichtbar bleibt)
+                const float flashScale = settings::Current().reduceFlashing ? 0.3f : 1.0f;
                 DrawRectangle(0, 0, static_cast<int>(screenWidth), static_cast<int>(screenHeight),
-                              Color{104, 0, 0, static_cast<unsigned char>(34.0f * (1.0f - t))});
+                              Color{104, 0, 0,
+                                    static_cast<unsigned char>(34.0f * (1.0f - t) * flashScale)});
 
                 // Die Fratze liegt ueber allem und kommt der Kamera entgegen
                 monster.DrawJumpscareFace(camera, t);
@@ -810,5 +1046,27 @@ void Game::DrawOverlay(const Camera3D& camera)
     {
         DrawRectangle(0, static_cast<int>(screenHeight) - 2, static_cast<int>(screenWidth), 2,
                       Color{70, 78, 74, 40});
+    }
+
+    // Endlos-Dither-Look der PostFX bleibt; hier nur Version und Debugdaten.
+    if (state == State::Menu || state == State::Controls || state == State::Options)
+        DrawTextEx(font, "v" STATION7_VERSION, Vector2{18.0f, screenHeight - 26.0f}, 14.0f, 1.0f,
+                   Color{90, 96, 92, 160});
+
+    if (IsKeyPressed(KEY_F3)) showDebug = !showDebug;
+    if (showDebug)
+    {
+        DrawRectangle(12, 12, 300, 110, Color{0, 0, 0, 175});
+        DrawTextEx(font, TextFormat("FPS %d  BILDER %d", GetFPS(), GetFrameTime() > 0.0f
+                                        ? static_cast<int>(1.0f / GetFrameTime()) : 0),
+                   Vector2{22.0f, 22.0f}, 16.0f, 1.0f, Color{190, 220, 190, 230});
+        DrawTextEx(font, TextFormat("MONSTER %s  %.1f m", monster.StateName(),
+                                    monster.DistanceToPlayer()),
+                   Vector2{22.0f, 46.0f}, 16.0f, 1.0f, Color{220, 200, 170, 230});
+        DrawTextEx(font, TextFormat("SPIELER %.1f %.1f  AKT %s", player.feet.x, player.feet.z,
+                                    state == State::Playing ? "ja" : "nein"),
+                   Vector2{22.0f, 70.0f}, 16.0f, 1.0f, Color{190, 220, 190, 200});
+        DrawTextEx(font, "F3 - ausblenden", Vector2{22.0f, 94.0f}, 14.0f, 1.0f,
+                   Color{150, 160, 150, 180});
     }
 }

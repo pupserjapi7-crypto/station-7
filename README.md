@@ -1,5 +1,7 @@
 # STATION 7 – First-Person-Horror in C++ mit raylib
 
+[![Build](https://github.com/pupserjapi7-crypto/station-7/actions/workflows/build.yml/badge.svg)](https://github.com/pupserjapi7-crypto/station-7/actions/workflows/build.yml)
+
 Ein verlassenes Krankenhaus bei Nacht. Du hast eine Taschenlampe mit begrenztem
 Akku, fünf Schlüsselkarten fehlen und irgendwo im Flügel läuft etwas herum, das
 deine Schritte hört.
@@ -74,6 +76,28 @@ einfach installieren – `CMakeLists.txt` findet sie über `find_package` bzw.
 Hauptkorridors. Berührt dich das Monster, ist die Nacht vorbei.
 
 ---
+
+## Einstellungen
+
+Alle Werte lassen sich im Spiel unter **EINSTELLUNGEN** ändern (Hauptmenü oder
+Pause). Gespeichert wird in `%APPDATA%\Station7\settings.ini` – die Datei kann
+auch von Hand bearbeitet werden; fehlt sie, gelten die Defaults aus
+`src/config.h`.
+
+| Einstellung | Wirkung |
+|---|---|
+| Gesamtlautstärke | Master-Volume der ganzen Anwendung |
+| Effekte | Lautstärke aller Spielgeräusche relativ dazu |
+| Maus-Empfindlichkeit | Faktor 0,3–2,5 auf die Grundempfindlichkeit |
+| Sichtfeld | Kamera-FOV 60–100° |
+| Vollbild, VSync | Fenstermodus und Bildsynchronisation |
+| Flackern reduzieren | dämpft Stroboskop, Blitze und Lampenflattern |
+| Kamera-Schütteln | schaltet das Zittern bei Panik und Jumpscare ab |
+| Filmkorn | deaktiviert Filmkorn und Farbfehler (PostFX) |
+
+Beim ersten Start erscheint ein Hinweis zu Jump Scares, lautem Ton und
+flackerndem Licht. Zusätzlich zeigt `F3` jederzeit ein Debug-Overlay (FPS,
+Monsterzustand, Entfernung).
 
 ## Projektstruktur
 
@@ -271,5 +295,18 @@ Geometrie und Texturen wurden anhand von Spiel-Screenshots (`F12`) geprüft:
 Wände, Boden und Decke sind geschlossen, die Boden- und Deckenkacheln fluchten
 mit den Zellgrenzen, und das Fliesenband der Wand sitzt genau einmal unten.
 
+Seit dem Umbau zusätzlich geprüft: Der Start zeigt sofort einen Ladebildschirm
+mit Fortschritt (die Sounds melden ihren Anteil selbst), der Optionsbildschirm
+ist erreichbar und die Einstellungsdatei wird beim Ändern angelegt. Jeder Push
+baut die EXE automatisch über GitHub Actions (Windows/MSVC und Linux/GCC) und
+legt sie als Artefakt ab.
+
 Nicht geprüft: ein vollständiger Durchlauf (alle fünf Karten, Monsterkontakt,
-Tod und Sieg) sowie der Klang auf echter Ausgabe-Hardware.
+Tod und Sieg), die genaue Wirkung der Audio-Occlusion im Spiel sowie der Klang
+auf echter Ausgabe-Hardware.
+
+---
+
+## Lizenz
+
+MIT – siehe [LICENSE](LICENSE).

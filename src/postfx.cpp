@@ -42,6 +42,7 @@ bool PostFX::Init(int width, int height)
     SetShaderValue(shader, locAberration, &aberration, SHADER_UNIFORM_FLOAT);
     SetShaderValue(shader, locVignette, &vignette, SHADER_UNIFORM_FLOAT);
 
+    filmLook = true;
     ready = true;
     return true;
 }
@@ -52,6 +53,40 @@ void PostFX::Unload()
     UnloadShader(shader);
     UnloadRenderTexture(target);
     ready = false;
+}
+
+void PostFX::SetFilmLook(bool enabled)
+{
+    if (!ready) return;
+    filmLook = enabled;
+
+    const float grain = enabled ? 0.055f : 0.0f;
+    const float aberration = enabled ? 0.0011f : 0.0f;
+    SetShaderValue(shader, locGrain, &grain, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(shader, locAberration, &aberration, SHADER_UNIFORM_FLOAT);
+}
+
+void PostFX::Resize(int width, int height)
+{
+    if (!ready || width <= 0 || height <= 0) return;
+    if (width == target.texture.width && height == target.texture.height) return;
+
+    UnloadRenderTexture(target);
+    target = LoadRenderTexture(width, height);
+    if (target.id == 0)
+    {
+        ready = false;
+        TraceLog(LOG_ERROR, "PostFX: Render-Textur nach Resize nicht erstellt");
+        return;
+    }
+
+    SetTextureFilter(target.texture, TEXTURE_FILTER_BILINEAR);
+
+    const float resolution[2] = {static_cast<float>(width), static_cast<float>(height)};
+    SetShaderValue(shader, locResolution, resolution, SHADER_UNIFORM_VEC2);
+
+    // Nach dem Neuanlegen muessen die Schalter erneut gesetzt werden.
+    SetFilmLook(filmLook);
 }
 
 void PostFX::Begin()

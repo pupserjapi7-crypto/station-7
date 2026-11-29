@@ -16,6 +16,12 @@ public:
     void Begin();
     void End(float time, float danger, float hurtFlash);
 
+    // Filmkorn und Farbfehler an/aus (Barrierefreiheit).
+    void SetFilmLook(bool enabled);
+
+    // Nach einer Fenstergroessenaenderung die Render-Textur neu anlegen.
+    void Resize(int width, int height);
+
     RenderTexture2D Target() const { return target; }
     int Width() const { return target.texture.width; }
     int Height() const { return target.texture.height; }
@@ -31,4 +37,5 @@ private:
     int locAberration = -1;
     int locVignette = -1;
     bool ready = false;
+    bool filmLook = true;
 };

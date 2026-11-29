@@ -1,5 +1,6 @@
 #include "ui.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "config.h"
@@ -278,6 +279,121 @@ void DrawControls(Font font, float time)
 
     DrawCenterText(font, "ENTER oder ESC - zurueck", centerX, screenHeight - 66.0f, 16.0f,
                    WithAlpha(Color{140, 146, 140, 255}, 0.7f + 0.3f * std::sin(time * 3.0f)));
+}
+
+// ---------------------------------------------------------------------------
+//  Optionen
+// ---------------------------------------------------------------------------
+void DrawOptions(Font font, const std::vector<std::string>& labels,
+                 const std::vector<std::string>& values, int selected,
+                 const char* footer, float time)
+{
+    if (font.texture.id == 0) font = GetFontDefault();
+
+    const float screenWidth = static_cast<float>(GetScreenWidth());
+    const float screenHeight = static_cast<float>(GetScreenHeight());
+    const float centerX = screenWidth * 0.5f;
+
+    DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{4, 5, 6, 235});
+
+    DrawCenterText(font, "EINSTELLUNGEN", centerX, screenHeight * 0.11f, 46.0f,
+                   Color{206, 210, 202, 255});
+    DrawCenterText(font, "PFEILE aendern - ENTER zurueck", centerX,
+                   screenHeight * 0.11f + 62.0f, 15.0f, Color{118, 124, 120, 200});
+
+    // Der Abstand passt sich an, damit auch auf 720p alles auf den Schirm passt.
+    const size_t count = labels.size();
+    const float rowHeight = std::min(40.0f, (screenHeight * 0.55f) / static_cast<float>(count));
+    float y = screenHeight * 0.28f;
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        const bool isSelected = (static_cast<int>(i) == selected);
+        const Color labelColor = isSelected ? Color{226, 230, 220, 255} : Color{128, 134, 130, 205};
+        const Color valueColor = isSelected ? Color{196, 168, 118, 255} : Color{150, 156, 150, 200};
+
+        DrawTextEx(font, labels[i].c_str(), Vector2{centerX - 320.0f, y}, 22.0f, 1.0f, labelColor);
+
+        const float valueWidth = MeasureTextEx(font, values[i].c_str(), 22.0f, 1.0f).x;
+        DrawTextEx(font, values[i].c_str(), Vector2{centerX + 320.0f - valueWidth, y}, 22.0f,
+                   1.0f, valueColor);
+
+        if (isSelected)
+        {
+            const float pulse = 0.55f + 0.45f * std::sin(time * 5.0f);
+            const Color marker = WithAlpha(Color{190, 80, 60, 255}, pulse);
+
+            DrawTextEx(font, "<", Vector2{centerX + 340.0f, y}, 22.0f, 1.0f, marker);
+            DrawTextEx(font, ">", Vector2{centerX - 350.0f, y}, 22.0f, 1.0f, marker);
+            DrawRectangle(static_cast<int>(centerX - 340.0f), static_cast<int>(y - 6.0f),
+                          680, 1, Color{120, 126, 120, 70});
+        }
+
+        y += rowHeight;
+    }
+
+    if (footer)
+        DrawCenterText(font, footer, centerX, screenHeight - 64.0f, 15.0f,
+                       Color{104, 110, 106, 190});
+}
+
+// ---------------------------------------------------------------------------
+//  Warnhinweis (Fotosensibilitaet / Jump Scares)
+// ---------------------------------------------------------------------------
+void DrawWarning(Font font, float time)
+{
+    if (font.texture.id == 0) font = GetFontDefault();
+
+    const float screenWidth = static_cast<float>(GetScreenWidth());
+    const float screenHeight = static_cast<float>(GetScreenHeight());
+    const float centerX = screenWidth * 0.5f;
+
+    DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{2, 3, 4, 246});
+
+    DrawCenterText(font, "BEVOR DU BEGINNST", centerX, screenHeight * 0.20f, 34.0f,
+                   Color{206, 210, 202, 255});
+
+    DrawCenterText(font, "Dieses Spiel enthaelt Jump Scares, plotzliche laute Geraeusche",
+                   centerX, screenHeight * 0.34f, 19.0f, Color{170, 176, 170, 235});
+    DrawCenterText(font, "und flackerndes Licht.", centerX, screenHeight * 0.34f + 28.0f, 19.0f,
+                   Color{170, 176, 170, 235});
+
+    DrawCenterText(font, "Unter EINSTELLUNGEN lassen sich Flackern, Kamerazittern",
+                   centerX, screenHeight * 0.50f, 17.0f, Color{140, 146, 140, 220});
+    DrawCenterText(font, "und Filmkorn abschalten.", centerX, screenHeight * 0.50f + 26.0f, 17.0f,
+                   Color{140, 146, 140, 220});
+
+    DrawCenterText(font, "ENTER - Verstanden", centerX, screenHeight * 0.72f, 21.0f,
+                   WithAlpha(Color{196, 168, 118, 255}, 0.65f + 0.35f * std::sin(time * 3.0f)));
+}
+
+// ---------------------------------------------------------------------------
+//  Ladebildschirm
+// ---------------------------------------------------------------------------
+void DrawLoadingScreen(Font font, const char* label, float progress, float time)
+{
+    if (font.texture.id == 0) font = GetFontDefault();
+
+    const float screenWidth = static_cast<float>(GetScreenWidth());
+    const float screenHeight = static_cast<float>(GetScreenHeight());
+    const float centerX = screenWidth * 0.5f;
+
+    DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{4, 5, 6, 255});
+
+    const float flicker = 0.92f + 0.08f * std::sin(time * 9.0f);
+    DrawCenterText(font, "STATION 7", centerX, screenHeight * 0.34f, 58.0f,
+                   WithAlpha(Color{206, 210, 202, 255}, flicker));
+    DrawCenterText(font, "NACHTSCHICHT IN FLUEGEL B", centerX, screenHeight * 0.34f + 74.0f, 16.0f,
+                   Color{120, 126, 120, 200});
+
+    const Rectangle bar = Rectangle{centerX - 180.0f, screenHeight * 0.66f, 360.0f, 3.0f};
+    DrawRectangleRec(bar, Color{40, 44, 42, 255});
+    DrawRectangle(static_cast<int>(bar.x), static_cast<int>(bar.y),
+                  static_cast<int>(bar.width * Clamp(progress, 0.0f, 1.0f)),
+                  static_cast<int>(bar.height), Color{150, 132, 96, 255});
+
+    if (label && *label)
+        DrawCenterText(font, label, centerX, bar.y + 18.0f, 15.0f, Color{112, 118, 112, 210});
 }
 
 void DrawFade(float alpha)

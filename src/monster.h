@@ -46,6 +46,7 @@ public:
     bool Chasing() const { return state == MonsterState::Chase; }
     bool SpottedThisFrame() const { return spottedThisFrame; }
     bool FoundPlayer() const { return foundPlayer; }
+    float CurrentSpeed() const { return currentSpeed; }
 
 private:
     bool CanSeePlayer(const Level& level, const Player& player) const;

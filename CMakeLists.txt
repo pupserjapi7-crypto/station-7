@@ -86,6 +86,7 @@ set(GAME_SOURCES
     src/textures.cpp
     src/ui.cpp
     src/meshbuilder.cpp
+    src/settings.cpp
     src/utils.cpp
 )
 
@@ -109,6 +110,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 add_executable(station7 ${GAME_SOURCES})
 target_include_directories(station7 PRIVATE src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(station7 PRIVATE ${RAYLIB_TARGET})
+
+# Versionsnummer im Menue anzeigen (siehe project(... VERSION ...))
+target_compile_definitions(station7 PRIVATE STATION7_VERSION="${PROJECT_VERSION}")
 
 if(MSVC)
     # Umlaute/UTF-8 in Quelltexten + keine Warnungen zu "unsicheren" CRT-Funktionen

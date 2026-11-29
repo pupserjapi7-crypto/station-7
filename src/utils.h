@@ -34,3 +34,11 @@ int MeasureTextSpaced(Font font, const char* text, float fontSize, float spacing
 // Zeichnet Text zentriert um centerX.
 void DrawTextCentered(Font font, const char* text, float centerX, float y,
                       float fontSize, float spacing, Color color);
+
+// --- Ladefortschritt -------------------------------------------------------
+// Level- und Audioaufbau dauern einige Sekunden. Die Module melden ihren
+// Fortschritt (0..1) an einen Handler, der den Ladebildschirm neu zeichnet.
+using LoadProgressFn = void (*)(float fraction, const char* label);
+
+void SetLoadProgressHandler(LoadProgressFn handler);
+void ReportLoadProgress(float fraction, const char* label);

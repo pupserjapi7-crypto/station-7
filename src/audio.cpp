@@ -511,16 +511,23 @@ bool AudioSystem::Init()
         return false;
     }
 
+    ReportLoadProgress(0.86f, "Ambiente");
     ambient = LoadSoundFromSamples(MakeAmbient());
+    ReportLoadProgress(0.88f, "Schritte");
     footstep[0] = LoadSoundFromSamples(MakeFootstep(1800.0f));
     footstep[1] = LoadSoundFromSamples(MakeFootstep(1200.0f));
     footstep[2] = LoadSoundFromSamples(MakeFootstep(2400.0f));
+    ReportLoadProgress(0.90f, "Herzschlag");
     heartbeat[0] = LoadSoundFromSamples(MakeHeartbeat());
     heartbeat[1] = LoadSoundFromSamples(MakeHeartbeat());
     breath = LoadSoundFromSamples(MakeBreath());
+    monsterStep[0] = LoadSoundFromSamples(MakeFootstep(700.0f));
+    monsterStep[1] = LoadSoundFromSamples(MakeFootstep(560.0f));
+    ReportLoadProgress(0.92f, "Monster");
     creak[0] = LoadSoundFromSamples(MakeCreak(420.0f));
     creak[1] = LoadSoundFromSamples(MakeCreak(610.0f));
     creak[2] = LoadSoundFromSamples(MakeCreak(330.0f));
+    ReportLoadProgress(0.94f, "Gegenstaende");
     keycard = LoadSoundFromSamples(MakeChime(880.0f, 1320.0f, 0.75f));
     battery = LoadSoundFromSamples(MakeChime(520.0f, 700.0f, 0.55f));
     locker = LoadSoundFromSamples(MakeLockerClank());
@@ -528,10 +535,11 @@ bool AudioSystem::Init()
     locked = LoadSoundFromSamples(MakeLockedDoor());
     win = LoadSoundFromSamples(MakeWin());
     death = LoadSoundFromSamples(MakeDeath());
+    ReportLoadProgress(0.96f, "Schreie");
     roar = LoadSoundFromSamples(MakeRoar());
     scream = LoadSoundFromSamples(MakeScream());
 
-    SetSoundVolume(ambient, 0.42f);
+    SetSoundVolume(ambient, 0.42f * sfxGain);
     SetSoundVolume(breath, 0.0f);
     PlaySound(ambient);
 
@@ -547,6 +555,7 @@ void AudioSystem::Unload()
     for (Sound& s : footstep) UnloadSound(s);
     for (Sound& s : heartbeat) UnloadSound(s);
     UnloadSound(breath);
+    for (Sound& s : monsterStep) UnloadSound(s);
     for (Sound& s : creak) UnloadSound(s);
     UnloadSound(keycard);
     UnloadSound(battery);
@@ -593,21 +602,73 @@ void AudioSystem::PlaySpatial(Sound sound, Vector3 source, Vector3 listenerPosit
         pan = Clamp(pan, -1.0f, 1.0f);
     }
 
-    SetSoundVolume(sound, volume * attenuation);
+    SetSoundVolume(sound, volume * attenuation * sfxGain);
     SetSoundPan(sound, 0.5f + 0.5f * pan);
     PlaySound(sound);
+}
+
+// Den Pan-Anteil aus der Blickrichtung berechnen (XZ-Ebene).
+static float PanFor(Vector3 source, Vector3 listenerPosition, Vector3 listenerForward)
+{
+    const float dx = source.x - listenerPosition.x;
+    const float dz = source.z - listenerPosition.z;
+    const float distance = std::sqrt(dx * dx + dz * dz);
+
+    Vector3 forward = Vector3{listenerForward.x, 0.0f, listenerForward.z};
+    const float forwardLength = std::sqrt(forward.x * forward.x + forward.z * forward.z);
+    if (forwardLength > 0.0001f)
+    {
+        forward.x /= forwardLength;
+        forward.z /= forwardLength;
+    }
+    const Vector3 right = Vector3{-forward.z, 0.0f, forward.x};
+
+    if (distance <= 0.001f) return 0.5f;
+    return 0.5f + 0.5f * Clamp((dx / distance) * right.x + (dz / distance) * right.z, -1.0f, 1.0f);
+}
+
+void AudioSystem::PlayMonsterStep(Vector3 source, Vector3 listenerPosition,
+                                  Vector3 listenerForward)
+{
+    if (!ready) return;
+
+    const float dx = source.x - listenerPosition.x;
+    const float dz = source.z - listenerPosition.z;
+    const float distance = std::sqrt(dx * dx + dz * dz);
+    if (distance > 24.0f) return;
+
+    const float attenuation = std::pow(Clamp(1.0f - distance / 24.0f, 0.0f, 1.0f), 1.6f);
+    Sound& step = monsterStep[RandomInt(0, 1)];
+
+    SetSoundVolume(step, 0.85f * attenuation * sfxGain);
+    SetSoundPan(step, PanFor(source, listenerPosition, listenerForward));
+    SetSoundPitch(step, RandomRange(0.92f, 1.02f));
+    PlaySound(step);
+}
+
+void AudioSystem::SetSfxGain(float gain)
+{
+    sfxGain = Clamp(gain, 0.0f, 1.0f);
+    if (!ready) return;
+    SetSoundVolume(ambient, 0.42f * sfxGain);
+    SetSoundVolume(breath, breathVolume * sfxGain);
 }
 
 // ---------------------------------------------------------------------------
 //  Update: Ambient-Loop, Herzschlag, Monsteratmen, zufaellige Geraeusche
 // ---------------------------------------------------------------------------
 void AudioSystem::Update(float dt, Vector3 listenerPosition, Vector3 listenerForward,
-                         Vector3 monsterPosition, bool monsterActive)
+                         Vector3 monsterPosition, bool monsterActive, bool monsterVisible)
 {
     if (!ready) return;
 
-    // Ambient endlos weiterlaufen lassen
-    if (!IsSoundPlaying(ambient)) PlaySound(ambient);
+    // Ambient endlos weiterlaufen lassen. Nach dem Kreischen wird die Lautstaerke
+    // hier zurueckgesetzt (Ducking, siehe PlayJumpscare).
+    if (!IsSoundPlaying(ambient))
+    {
+        SetSoundVolume(ambient, 0.42f * sfxGain);
+        PlaySound(ambient);
+    }
 
     const float monsterDistance = HorizontalDistance(listenerPosition, monsterPosition);
     const bool monsterNear = monsterActive && monsterDistance < 26.0f;
@@ -622,7 +683,7 @@ void AudioSystem::Update(float dt, Vector3 listenerPosition, Vector3 listenerFor
         if (heartbeatTimer <= 0.0f)
         {
             heartbeatIndex = (heartbeatIndex + 1) % 2;
-            SetSoundVolume(heartbeat[heartbeatIndex], 0.15f + 0.75f * proximity);
+            SetSoundVolume(heartbeat[heartbeatIndex], (0.15f + 0.75f * proximity) * sfxGain);
             SetSoundPan(heartbeat[heartbeatIndex], 0.5f);
             PlaySound(heartbeat[heartbeatIndex]);
             heartbeatTimer = interval;
@@ -637,23 +698,17 @@ void AudioSystem::Update(float dt, Vector3 listenerPosition, Vector3 listenerFor
     if (monsterNear)
     {
         const float distance = std::max(monsterDistance, 0.001f);
-        const float attenuation = std::pow(Clamp(1.0f - distance / 26.0f, 0.0f, 1.0f), 1.4f);
+        // Ohne Sichtlinie liegt eine Wand dazwischen: deutlich leiser, damit
+        // man das Monster nicht durch Beton atmen hoert.
+        const float wallDamping = monsterVisible ? 1.0f : 0.42f;
+        const float attenuation = std::pow(Clamp(1.0f - distance / 26.0f, 0.0f, 1.0f), 1.4f)
+                                * wallDamping;
 
-        Vector3 forward = Vector3{listenerForward.x, 0.0f, listenerForward.z};
-        const float forwardLength = std::sqrt(forward.x * forward.x + forward.z * forward.z);
-        if (forwardLength > 0.0001f)
-        {
-            forward.x /= forwardLength;
-            forward.z /= forwardLength;
-        }
-        const Vector3 right = Vector3{-forward.z, 0.0f, forward.x};
-        const float dx = monsterPosition.x - listenerPosition.x;
-        const float dz = monsterPosition.z - listenerPosition.z;
-        const float pan = Clamp((dx / distance) * right.x + (dz / distance) * right.z, -1.0f, 1.0f);
+        const float pan = PanFor(monsterPosition, listenerPosition, listenerForward);
 
         breathVolume += (attenuation * 0.85f - breathVolume) * Clamp(dt * 6.0f, 0.0f, 1.0f);
-        SetSoundVolume(breath, breathVolume);
-        SetSoundPan(breath, 0.5f + 0.5f * pan);
+        SetSoundVolume(breath, breathVolume * sfxGain);
+        SetSoundPan(breath, pan);
         if (!IsSoundPlaying(breath)) PlaySound(breath);
     }
     else
@@ -688,7 +743,7 @@ void AudioSystem::PlayFootstep(float volume, float pitch)
 {
     if (!ready) return;
     const int index = RandomInt(0, 2);
-    SetSoundVolume(footstep[index], volume);
+    SetSoundVolume(footstep[index], volume * sfxGain);
     SetSoundPitch(footstep[index], pitch);
     PlaySound(footstep[index]);
 }
@@ -696,42 +751,42 @@ void AudioSystem::PlayFootstep(float volume, float pitch)
 void AudioSystem::PlayKeycardPickup()
 {
     if (!ready) return;
-    SetSoundVolume(keycard, 0.6f);
+    SetSoundVolume(keycard, 0.6f * sfxGain);
     PlaySound(keycard);
 }
 
 void AudioSystem::PlayBatteryPickup()
 {
     if (!ready) return;
-    SetSoundVolume(battery, 0.55f);
+    SetSoundVolume(battery, 0.55f * sfxGain);
     PlaySound(battery);
 }
 
 void AudioSystem::PlayLocker()
 {
     if (!ready) return;
-    SetSoundVolume(locker, 0.5f);
+    SetSoundVolume(locker, 0.5f * sfxGain);
     PlaySound(locker);
 }
 
 void AudioSystem::PlayUiClick()
 {
     if (!ready) return;
-    SetSoundVolume(click, 0.35f);
+    SetSoundVolume(click, 0.35f * sfxGain);
     PlaySound(click);
 }
 
 void AudioSystem::PlayLockedDoor()
 {
     if (!ready) return;
-    SetSoundVolume(locked, 0.6f);
+    SetSoundVolume(locked, 0.6f * sfxGain);
     PlaySound(locked);
 }
 
 void AudioSystem::PlayWin()
 {
     if (!ready) return;
-    SetSoundVolume(win, 0.7f);
+    SetSoundVolume(win, 0.7f * sfxGain);
     SetSoundPan(win, 0.5f);
     PlaySound(win);
 }
@@ -739,7 +794,7 @@ void AudioSystem::PlayWin()
 void AudioSystem::PlayDeath()
 {
     if (!ready) return;
-    SetSoundVolume(death, 0.9f);
+    SetSoundVolume(death, 0.9f * sfxGain);
     SetSoundPan(death, 0.5f);
     PlaySound(death);
 }
@@ -749,6 +804,8 @@ void AudioSystem::PlayJumpscare()
     if (!ready) return;
     SetSoundVolume(scream, 1.0f);
     SetSoundPan(scream, 0.5f);
+    // Ducking: der Ambient-Loop tritt zurueck, damit der Schrei schneidet.
+    SetSoundVolume(ambient, 0.0f);
     PlaySound(scream);
 }
 

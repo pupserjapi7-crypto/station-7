@@ -3,6 +3,19 @@
 #include <cmath>
 #include <random>
 
+namespace
+{
+LoadProgressFn g_progressHandler = nullptr;
+}
+
+void SetLoadProgressHandler(LoadProgressFn handler) { g_progressHandler = handler; }
+
+void ReportLoadProgress(float fraction, const char* label)
+{
+    if (g_progressHandler)
+        g_progressHandler(Clamp(fraction, 0.0f, 1.0f), label ? label : "");
+}
+
 float Deg2Rad(float degrees) { return degrees * (PI / 180.0f); }
 
 // ---------------------------------------------------------------------------

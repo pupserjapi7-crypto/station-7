@@ -28,6 +28,7 @@ private:
     {
         Menu,
         Controls,
+        Options,
         Playing,
         Panic,
         Paused,
@@ -40,6 +41,12 @@ private:
 
     void UpdateMenu();
     void UpdateControls();
+    void UpdateOptions();
+    void AdjustOption(int direction);
+    void LeaveOptions();
+    void ApplySettings();
+    void DrawLoading(float progress, const char* label);
+    static void LoadProgressCallback(float fraction, const char* label);
     void UpdatePlaying(float dt);
     void UpdatePanic(float dt);
     void UpdatePaused();
@@ -73,8 +80,15 @@ private:
     Font font{};
 
     State state = State::Menu;
+    State optionsReturn = State::Menu;
     int menuIndex = 0;
+    int optionsIndex = 0;
+    bool hintActive = false;
+    bool showDebug = false;
+    float monsterStepTimer = 0.6f;
     float panicTimer = 0.0f;
+
+    static Game* activeGame;
 
     std::vector<std::string> mainMenuItems;
     std::vector<std::string> pauseMenuItems;

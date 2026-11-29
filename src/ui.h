@@ -35,6 +35,17 @@ void DrawMenu(Font font, const char* title, const char* subtitle,
 
 void DrawControls(Font font, float time);
 
+// Optionsmenue: links die Beschriftung, rechts der aktuelle Wert.
+void DrawOptions(Font font, const std::vector<std::string>& labels,
+                 const std::vector<std::string>& values, int selected,
+                 const char* footer, float time);
+
+// Hinweis zu Fotosensibilitaet beim ersten Start.
+void DrawWarning(Font font, float time);
+
+// Ladebildschirm waehrend des Aufbaus.
+void DrawLoadingScreen(Font font, const char* label, float progress, float time);
+
 void DrawFade(float alpha);
 
 // Text horizontal um centerX zentriert

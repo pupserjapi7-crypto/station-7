@@ -107,7 +107,7 @@ Camera3D Player::BuildCamera() const
     const Vector3 forward = Forward();
     camera.up = Vector3RotateByAxisAngle(Vector3{0, 1, 0}, forward, roll);
 
-    camera.fovy = 72.0f + 6.0f * (currentSpeed / cfg::RUN_SPEED);
+    camera.fovy = baseFov + 6.0f * (currentSpeed / cfg::RUN_SPEED);
     camera.projection = CAMERA_PERSPECTIVE;
     return camera;
 }
@@ -202,8 +202,8 @@ void Player::Update(float dt, const Level& level, const PlayerInput& input)
     if (hidden)
     {
         // Im Spind ist der Blickwinkel begrenzt.
-        yaw += input.mouseDelta.x * cfg::MOUSE_SENSITIVITY * 0.55f;
-        pitch -= input.mouseDelta.y * cfg::MOUSE_SENSITIVITY * 0.55f;
+        yaw += input.mouseDelta.x * cfg::MOUSE_SENSITIVITY * lookSensitivity * 0.55f;
+        pitch -= input.mouseDelta.y * cfg::MOUSE_SENSITIVITY * lookSensitivity * 0.55f;
 
         const float diff = std::remainder(yaw - hiddenYaw, 2.0f * PI);
         yaw = hiddenYaw + Clamp(diff, -0.55f, 0.55f);
@@ -211,8 +211,8 @@ void Player::Update(float dt, const Level& level, const PlayerInput& input)
     }
     else
     {
-        yaw -= input.mouseDelta.x * cfg::MOUSE_SENSITIVITY;
-        pitch -= input.mouseDelta.y * cfg::MOUSE_SENSITIVITY;
+        yaw -= input.mouseDelta.x * cfg::MOUSE_SENSITIVITY * lookSensitivity;
+        pitch -= input.mouseDelta.y * cfg::MOUSE_SENSITIVITY * lookSensitivity;
         pitch = Clamp(pitch, -1.45f, 1.45f);
     }
 

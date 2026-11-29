@@ -40,6 +40,10 @@ public:
     void LeaveLocker();
     void AddBattery(float amount);
 
+    // Einstellungen aus dem Optionsmenue
+    void SetLookSensitivity(float multiplier) { lookSensitivity = Clamp(multiplier, 0.25f, 3.0f); }
+    void SetBaseFieldOfView(float degrees) { baseFov = Clamp(degrees, 60.0f, 100.0f); }
+
     bool Hidden() const { return hidden; }
     bool FlashlightOn() const { return flashlightOn; }
     float FlashlightIntensity() const { return flashOutput; }
@@ -84,6 +88,9 @@ private:
     int hiddenLocker = -1;
     float hiddenYaw = 0.0f;
     Vector3 hiddenEye{};
+
+    float lookSensitivity = 1.0f;
+    float baseFov = 72.0f;
 
     float flashOutput = 1.0f;
     float flashFlickerTimer = 0.0f;
