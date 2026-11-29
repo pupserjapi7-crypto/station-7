@@ -11,6 +11,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# Statische CRT projektweit (auch fuer raylib, das per FetchContent dazukommt).
+# Wird nur beim Spiel gesetzt, linkt raylib gegen MSVCRT-DLLs und die EXE
+# braucht das Visual-C++-Redistributable - das soll sie gerade nicht.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "" FORCE)
+endif()
+
 # Single-config generators ohne Build-Type -> Release (sonst laeuft das Spiel
 # unoptimiert und die Shader-Beleuchtung wird auf schwacher Hardware zaeh.
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
