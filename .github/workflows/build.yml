@@ -1,0 +1,63 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows (MSVC, EXE)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: CMake configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: EXE pruefen
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path build -Recurse -Filter station7.exe | Select-Object -First 1
+          if (-not $exe) { throw "station7.exe wurde nicht gebaut" }
+          "Gebaut: $($exe.FullName) ($([math]::Round($exe.Length / 1MB, 2)) MB)"
+
+          # Subsystem direkt aus dem PE-Header lesen: 2 = Windows-GUI (keine Konsole)
+          $bytes = [System.IO.File]::ReadAllBytes($exe.FullName)
+          $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
+          $subsystem = [BitConverter]::ToUInt16($bytes, $peOffset + 24 + 68)
+          "Subsystem: $subsystem (2 = GUI)"
+          if ($subsystem -ne 2) { throw "EXE ist keine GUI-Anwendung" }
+
+      - name: Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: station7-windows-x64
+          path: build/**/station7.exe
+          if-no-files-found: error
+
+  linux:
+    name: Linux (GCC)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Abhaengigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev \
+            libxinerama-dev libwayland-dev libxkbcommon-dev
+
+      - name: CMake configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Binaerdatei pruefen
+        run: test -x build/station7 && ls -lh build/station7
