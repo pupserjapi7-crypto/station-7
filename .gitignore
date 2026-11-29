@@ -1,0 +1,28 @@
+# Build-Verzeichnisse
+build/
+build-*/
+out/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+
+# Lokale, portable Build-Tools (nur fuer Verifikation, nicht Teil des Projekts)
+.tools/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Windows-Binaries/Libs, falls mal lokal kopiert
+*.exe
+*.dll
+*.obj
+*.o
+*.pdb
+
+# Freebuff-Projektmarker
+.freebuff/

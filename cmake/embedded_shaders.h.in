@@ -1,0 +1,23 @@
+// ============================================================================
+//  embedded_shaders.h  -  AUTOMATISCH ERZEUGT von CMake (configure_file)
+//
+//  Quelle: assets/shaders/*.vs|*.fs
+//  Aenderungen dort vornehmen - nicht in dieser Datei. Beim naechsten
+//  Configure-Lauf (bzw. Build nach Aenderung) wird sie neu geschrieben.
+//
+//  Zweck: das Spiel braucht zur Laufzeit keine externen Dateien mehr, die
+//  Shader stecken direkt in der EXE.
+// ============================================================================
+#pragma once
+
+inline constexpr const char* kWorldVertexShader = R"GLSL(
+@SHADER_WORLD_VS@
+)GLSL";
+
+inline constexpr const char* kWorldFragmentShader = R"GLSL(
+@SHADER_WORLD_FS@
+)GLSL";
+
+inline constexpr const char* kPostFragmentShader = R"GLSL(
+@SHADER_POST_FS@
+)GLSL";
