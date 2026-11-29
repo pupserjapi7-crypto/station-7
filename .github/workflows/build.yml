@@ -11,7 +11,7 @@ jobs:
     name: Windows (MSVC, EXE)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: CMake configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -34,7 +34,7 @@ jobs:
           if ($subsystem -ne 2) { throw "EXE ist keine GUI-Anwendung" }
 
       - name: Artefakt hochladen
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: station7-windows-x64
           path: build/**/station7.exe
@@ -44,7 +44,7 @@ jobs:
     name: Linux (GCC)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Abhaengigkeiten
         run: |
