@@ -46,7 +46,6 @@ private:
     void LeaveOptions();
     void ApplySettings();
     void DrawLoading(float progress, const char* label);
-    static void LoadProgressCallback(float fraction, const char* label);
     void UpdatePlaying(float dt);
     void UpdatePanic(float dt);
     void UpdatePaused();
@@ -87,8 +86,6 @@ private:
     bool showDebug = false;
     float monsterStepTimer = 0.6f;
     float panicTimer = 0.0f;
-
-    static Game* activeGame;
 
     std::vector<std::string> mainMenuItems;
     std::vector<std::string> pauseMenuItems;

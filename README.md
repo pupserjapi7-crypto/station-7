@@ -201,7 +201,7 @@ es allerdings direkt davor (unter 1,6 m), findet es dich.
 
 ### Sound
 
-`audio.cpp` synthetisiert alle Klänge beim Start: Ambient-Drohne (14-s-Loop aus
+`audio.cpp` synthetisiert alle Klänge beim Start in einem Worker-Thread: Ambient-Drohne (14-s-Loop aus
 Teiltönen mit ganzzahligen Zyklen, damit nahtlos), drei Schrittvarianten,
 Herzschlag, Monsteratmen, Knarzen, Brüllen, Karten-/Batterie-Pickup, Spind,
 Tür und Menü-Klick. Da raylib keine 3D-Audio-API hat, wird die Positionierung
@@ -215,6 +215,11 @@ Kreischen ist eine Stimme aus drei verstimmten Sägezähnen, die über drei
 State-Variable-Filter (Rachen, Mund, Brust) Formanten bekommt; der Ton schießt
 in den ersten Millisekunden nach oben und fällt dann ab, dazu Raspeln und
 Vibrato.
+
+Die Synthese (reine PCM-Mathematik, etwa 3 s) läuft in einem `std::thread` und
+overlappt sich mit dem Levelaufbau; das Menü ist sofort bedienbar. Nur das
+Erzeugen der raylib-Sounds passiert im Hauptthread (`UploadSounds`), der sie im
+ersten `Update` übernimmt. Bis dahin bleibt das Spiel stumm.
 
 Der Herzschlag wird mit zunehmender Nähe schneller und lauter.
 
@@ -295,8 +300,13 @@ Geometrie und Texturen wurden anhand von Spiel-Screenshots (`F12`) geprüft:
 Wände, Boden und Decke sind geschlossen, die Boden- und Deckenkacheln fluchten
 mit den Zellgrenzen, und das Fliesenband der Wand sitzt genau einmal unten.
 
+Startzeit gemessen (Windows, Release-Build, Zeitmarken relativ zum
+Prozessstart, je drei Läufe): Vor dem Umbau war das Menü nach 3217 ms da, davon
+rund 3040 ms allein für die Sound-Synthese im Hauptthread. Jetzt erscheint das Menü
+nach 373–467 ms, die Klänge sind nach 3327–3403 ms im Hintergrund übernommen.
+
 Seit dem Umbau zusätzlich geprüft: Der Start zeigt sofort einen Ladebildschirm
-mit Fortschritt (die Sounds melden ihren Anteil selbst), der Optionsbildschirm
+mit Fortschritt, der Optionsbildschirm
 ist erreichbar und die Einstellungsdatei wird beim Ändern angelegt. Jeder Push
 baut die EXE automatisch über GitHub Actions (Windows/MSVC und Linux/GCC) und
 legt sie als Artefakt ab.

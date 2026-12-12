@@ -495,6 +495,53 @@ Samples MakeDeath()
     Normalize(samples, 0.85f);
     return samples;
 }
+// ---------------------------------------------------------------------------
+//  Synthese (laeuft im Worker-Thread)
+//
+//  Reine Mathematik auf PCM-Puffern: keine raylib-Aufrufe und keine
+//  Logausgabe, damit sich der Thread nichts mit dem Hauptthread teilt.
+//  Das Uebernehmen in Sounds macht danach der Hauptthread (UploadSounds).
+// ---------------------------------------------------------------------------
+void SynthesizeAll(SynthSet& set, const std::atomic<bool>& abort)
+{
+    auto cancelled = [&abort]() { return abort.load(); };
+
+    set.ambient = MakeAmbient();
+    if (cancelled()) return;
+
+    const float hardness[3] = {1800.0f, 1200.0f, 2400.0f};
+    for (int i = 0; i < 3; ++i)
+    {
+        set.footstep[i] = MakeFootstep(hardness[i]);
+        if (cancelled()) return;
+    }
+
+    set.heartbeat[0] = MakeHeartbeat();
+    set.heartbeat[1] = MakeHeartbeat();
+    if (cancelled()) return;
+
+    set.breath = MakeBreath();
+    set.monsterStep[0] = MakeFootstep(700.0f);
+    set.monsterStep[1] = MakeFootstep(560.0f);
+    if (cancelled()) return;
+
+    set.creak[0] = MakeCreak(420.0f);
+    set.creak[1] = MakeCreak(610.0f);
+    set.creak[2] = MakeCreak(330.0f);
+    if (cancelled()) return;
+
+    set.keycard = MakeChime(880.0f, 1320.0f, 0.75f);
+    set.battery = MakeChime(520.0f, 700.0f, 0.55f);
+    set.locker = MakeLockerClank();
+    set.click = MakeClick();
+    set.locked = MakeLockedDoor();
+    set.win = MakeWin();
+    set.death = MakeDeath();
+    if (cancelled()) return;
+
+    set.roar = MakeRoar();
+    set.scream = MakeScream();
+}
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -511,62 +558,87 @@ bool AudioSystem::Init()
         return false;
     }
 
-    ReportLoadProgress(0.86f, "Ambiente");
-    ambient = LoadSoundFromSamples(MakeAmbient());
-    ReportLoadProgress(0.88f, "Schritte");
-    footstep[0] = LoadSoundFromSamples(MakeFootstep(1800.0f));
-    footstep[1] = LoadSoundFromSamples(MakeFootstep(1200.0f));
-    footstep[2] = LoadSoundFromSamples(MakeFootstep(2400.0f));
-    ReportLoadProgress(0.90f, "Herzschlag");
-    heartbeat[0] = LoadSoundFromSamples(MakeHeartbeat());
-    heartbeat[1] = LoadSoundFromSamples(MakeHeartbeat());
-    breath = LoadSoundFromSamples(MakeBreath());
-    monsterStep[0] = LoadSoundFromSamples(MakeFootstep(700.0f));
-    monsterStep[1] = LoadSoundFromSamples(MakeFootstep(560.0f));
-    ReportLoadProgress(0.92f, "Monster");
-    creak[0] = LoadSoundFromSamples(MakeCreak(420.0f));
-    creak[1] = LoadSoundFromSamples(MakeCreak(610.0f));
-    creak[2] = LoadSoundFromSamples(MakeCreak(330.0f));
-    ReportLoadProgress(0.94f, "Gegenstaende");
-    keycard = LoadSoundFromSamples(MakeChime(880.0f, 1320.0f, 0.75f));
-    battery = LoadSoundFromSamples(MakeChime(520.0f, 700.0f, 0.55f));
-    locker = LoadSoundFromSamples(MakeLockerClank());
-    click = LoadSoundFromSamples(MakeClick());
-    locked = LoadSoundFromSamples(MakeLockedDoor());
-    win = LoadSoundFromSamples(MakeWin());
-    death = LoadSoundFromSamples(MakeDeath());
-    ReportLoadProgress(0.96f, "Schreie");
-    roar = LoadSoundFromSamples(MakeRoar());
-    scream = LoadSoundFromSamples(MakeScream());
+    // Die Synthese kostet mehrere Sekunden. Sie laeuft deshalb im Hintergrund,
+    // waehrend Level und Menue aufgebaut werden; Update() uebernimmt die
+    // fertigen Samples, sobald sie da sind. Bis dahin bleibt das Spiel stumm.
+    synth = std::make_unique<SynthSet>();
+    synthDone = false;
+    abortSynth = false;
+
+    worker = std::thread([this]() {
+        SynthesizeAll(*synth, abortSynth);
+        synthDone = true;
+    });
+    workerRunning = true;
+
+    TraceLog(LOG_INFO, "Audio: Synthese im Hintergrund gestartet");
+    return true;
+}
+
+// Nur im Hauptthread: hier werden die fertigen Samples zu raylib-Sounds.
+void AudioSystem::UploadSounds(const SynthSet& set)
+{
+    ambient = LoadSoundFromSamples(set.ambient);
+
+    for (int i = 0; i < 3; ++i) footstep[i] = LoadSoundFromSamples(set.footstep[i]);
+    for (int i = 0; i < 2; ++i) heartbeat[i] = LoadSoundFromSamples(set.heartbeat[i]);
+    breath = LoadSoundFromSamples(set.breath);
+    for (int i = 0; i < 2; ++i) monsterStep[i] = LoadSoundFromSamples(set.monsterStep[i]);
+    for (int i = 0; i < 3; ++i) creak[i] = LoadSoundFromSamples(set.creak[i]);
+
+    keycard = LoadSoundFromSamples(set.keycard);
+    battery = LoadSoundFromSamples(set.battery);
+    locker = LoadSoundFromSamples(set.locker);
+    click = LoadSoundFromSamples(set.click);
+    locked = LoadSoundFromSamples(set.locked);
+    win = LoadSoundFromSamples(set.win);
+    death = LoadSoundFromSamples(set.death);
+    roar = LoadSoundFromSamples(set.roar);
+    scream = LoadSoundFromSamples(set.scream);
 
     SetSoundVolume(ambient, 0.42f * sfxGain);
     SetSoundVolume(breath, 0.0f);
     PlaySound(ambient);
 
-    TraceLog(LOG_INFO, "Audio: Klaenge synthetisiert");
-    return true;
+    TraceLog(LOG_INFO, "Audio: Klaenge uebernommen");
+}
+
+void AudioSystem::StopWorker()
+{
+    if (!workerRunning) return;
+
+    abortSynth = true;
+    if (worker.joinable()) worker.join();
+    workerRunning = false;
 }
 
 void AudioSystem::Unload()
 {
-    if (!ready) return;
+    if (!ready) { return; }
 
-    UnloadSound(ambient);
-    for (Sound& s : footstep) UnloadSound(s);
-    for (Sound& s : heartbeat) UnloadSound(s);
-    UnloadSound(breath);
-    for (Sound& s : monsterStep) UnloadSound(s);
-    for (Sound& s : creak) UnloadSound(s);
-    UnloadSound(keycard);
-    UnloadSound(battery);
-    UnloadSound(locker);
-    UnloadSound(click);
-    UnloadSound(locked);
-    UnloadSound(win);
-    UnloadSound(death);
-    UnloadSound(roar);
-    UnloadSound(scream);
+    StopWorker();
 
+    if (soundsLoaded)
+    {
+        UnloadSound(ambient);
+        for (Sound& s : footstep) UnloadSound(s);
+        for (Sound& s : heartbeat) UnloadSound(s);
+        UnloadSound(breath);
+        for (Sound& s : monsterStep) UnloadSound(s);
+        for (Sound& s : creak) UnloadSound(s);
+        UnloadSound(keycard);
+        UnloadSound(battery);
+        UnloadSound(locker);
+        UnloadSound(click);
+        UnloadSound(locked);
+        UnloadSound(win);
+        UnloadSound(death);
+        UnloadSound(roar);
+        UnloadSound(scream);
+        soundsLoaded = false;
+    }
+
+    synth.reset();
     CloseAudioDevice();
     ready = false;
 }
@@ -577,7 +649,7 @@ void AudioSystem::Unload()
 void AudioSystem::PlaySpatial(Sound sound, Vector3 source, Vector3 listenerPosition,
                               Vector3 listenerForward, float maxDistance, float volume)
 {
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
 
     const float dx = source.x - listenerPosition.x;
     const float dz = source.z - listenerPosition.z;
@@ -630,7 +702,7 @@ static float PanFor(Vector3 source, Vector3 listenerPosition, Vector3 listenerFo
 void AudioSystem::PlayMonsterStep(Vector3 source, Vector3 listenerPosition,
                                   Vector3 listenerForward)
 {
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
 
     const float dx = source.x - listenerPosition.x;
     const float dz = source.z - listenerPosition.z;
@@ -649,7 +721,7 @@ void AudioSystem::PlayMonsterStep(Vector3 source, Vector3 listenerPosition,
 void AudioSystem::SetSfxGain(float gain)
 {
     sfxGain = Clamp(gain, 0.0f, 1.0f);
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
     SetSoundVolume(ambient, 0.42f * sfxGain);
     SetSoundVolume(breath, breathVolume * sfxGain);
 }
@@ -661,6 +733,24 @@ void AudioSystem::Update(float dt, Vector3 listenerPosition, Vector3 listenerFor
                          Vector3 monsterPosition, bool monsterActive, bool monsterVisible)
 {
     if (!ready) return;
+
+    // Fertige Hintergrund-Synthese uebernehmen: raylib-Sounds duerfen nur hier
+    // im Hauptthread entstehen. Solange nichts bereit ist, laeuft das Spiel
+    // stumm weiter (Menue ist sofort bedienbar).
+    if (!soundsLoaded)
+    {
+        if (!synthDone.load()) return;
+
+        if (workerRunning)
+        {
+            if (worker.joinable()) worker.join();
+            workerRunning = false;
+        }
+
+        UploadSounds(*synth);
+        synth.reset();
+        soundsLoaded = true;
+    }
 
     // Ambient endlos weiterlaufen lassen. Nach dem Kreischen wird die Lautstaerke
     // hier zurueckgesetzt (Ducking, siehe PlayJumpscare).
@@ -741,7 +831,7 @@ void AudioSystem::Update(float dt, Vector3 listenerPosition, Vector3 listenerFor
 // ---------------------------------------------------------------------------
 void AudioSystem::PlayFootstep(float volume, float pitch)
 {
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
     const int index = RandomInt(0, 2);
     SetSoundVolume(footstep[index], volume * sfxGain);
     SetSoundPitch(footstep[index], pitch);
@@ -750,42 +840,42 @@ void AudioSystem::PlayFootstep(float volume, float pitch)
 
 void AudioSystem::PlayKeycardPickup()
 {
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
     SetSoundVolume(keycard, 0.6f * sfxGain);
     PlaySound(keycard);
 }
 
 void AudioSystem::PlayBatteryPickup()
 {
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
     SetSoundVolume(battery, 0.55f * sfxGain);
     PlaySound(battery);
 }
 
 void AudioSystem::PlayLocker()
 {
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
     SetSoundVolume(locker, 0.5f * sfxGain);
     PlaySound(locker);
 }
 
 void AudioSystem::PlayUiClick()
 {
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
     SetSoundVolume(click, 0.35f * sfxGain);
     PlaySound(click);
 }
 
 void AudioSystem::PlayLockedDoor()
 {
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
     SetSoundVolume(locked, 0.6f * sfxGain);
     PlaySound(locked);
 }
 
 void AudioSystem::PlayWin()
 {
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
     SetSoundVolume(win, 0.7f * sfxGain);
     SetSoundPan(win, 0.5f);
     PlaySound(win);
@@ -793,7 +883,7 @@ void AudioSystem::PlayWin()
 
 void AudioSystem::PlayDeath()
 {
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
     SetSoundVolume(death, 0.9f * sfxGain);
     SetSoundPan(death, 0.5f);
     PlaySound(death);
@@ -801,7 +891,7 @@ void AudioSystem::PlayDeath()
 
 void AudioSystem::PlayJumpscare()
 {
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
     SetSoundVolume(scream, 1.0f);
     SetSoundPan(scream, 0.5f);
     // Ducking: der Ambient-Loop tritt zurueck, damit der Schrei schneidet.
@@ -817,7 +907,7 @@ void AudioSystem::PlayMonsterRoar(Vector3 monsterPosition, Vector3 listenerPosit
 
 void AudioSystem::StopAll()
 {
-    if (!ready) return;
+    if (!ready || !soundsLoaded) return;
     StopSound(ambient);
     StopSound(breath);
     StopSound(roar);

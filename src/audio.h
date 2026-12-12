@@ -8,7 +8,34 @@
 // ============================================================================
 #pragma once
 
+#include <atomic>
+#include <memory>
+#include <thread>
+#include <vector>
+
 #include "raylib.h"
+
+// Ergebnis der Hintergrund-Synthese: alle Klaenge als PCM-Samples. Der
+// Worker-Thread fuellt die Struktur, der Hauptthread laedt sie danach in
+// raylib-Sounds (das darf nur dort passieren).
+struct SynthSet
+{
+    std::vector<float> ambient;
+    std::vector<float> footstep[3];
+    std::vector<float> heartbeat[2];
+    std::vector<float> breath;
+    std::vector<float> monsterStep[2];
+    std::vector<float> creak[3];
+    std::vector<float> keycard;
+    std::vector<float> battery;
+    std::vector<float> locker;
+    std::vector<float> click;
+    std::vector<float> locked;
+    std::vector<float> win;
+    std::vector<float> death;
+    std::vector<float> roar;
+    std::vector<float> scream;
+};
 
 class AudioSystem
 {
@@ -45,10 +72,19 @@ public:
     void StopAll();
 
 private:
+    void UploadSounds(const SynthSet& set);
+    void StopWorker();
     void PlaySpatial(Sound sound, Vector3 source, Vector3 listenerPosition,
                      Vector3 listenerForward, float maxDistance, float volume);
 
     bool ready = false;
+    bool soundsLoaded = false;
+
+    std::unique_ptr<SynthSet> synth;
+    std::thread worker;
+    std::atomic<bool> synthDone{false};
+    std::atomic<bool> abortSynth{false};
+    bool workerRunning = false;
 
     Sound ambient{};
     Sound footstep[3]{};

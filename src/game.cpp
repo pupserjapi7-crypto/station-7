@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 #include "config.h"
 #include "settings.h"
@@ -43,7 +42,6 @@ int MenuInput(int& index, int count)
 // ---------------------------------------------------------------------------
 bool Game::Init()
 {
-    activeGame = this;
     settings::Load();
 
     // Kein MSAA: die 3D-Szene wird ohnehin in eine Render-Textur gezeichnet und
@@ -71,6 +69,10 @@ bool Game::Init()
     // einige Sekunden, in denen das Fenster sonst schwarz bleibt.
     DrawLoading(0.02f, "Initialisierung");
 
+    // Die Sound-Synthese laeuft ab jetzt im Hintergrund und ueberlappt sich mit
+    // dem Levelaufbau. Fertige Klaenge werden im ersten Update uebernommen.
+    audio.Init();   // ohne Audiogeraet laeuft das Spiel trotzdem
+
     textures::Load();
     DrawLoading(0.12f, "Oberflaechen");
 
@@ -94,11 +96,6 @@ bool Game::Init()
     font = ui::LoadFont();
     DrawLoading(0.84f, "Schrift");
 
-    // Die Sound-Synthese meldet ihren Fortschritt selbst (0.86 .. 0.98).
-    SetLoadProgressHandler(&Game::LoadProgressCallback);
-    audio.Init();   // ohne Audiogeraet laeuft das Spiel trotzdem
-    SetLoadProgressHandler(nullptr);
-
     ApplySettings();
     DrawLoading(1.0f, "Fertig");
 
@@ -116,13 +113,6 @@ bool Game::Init()
 
     initialized = true;
     return true;
-}
-
-Game* Game::activeGame = nullptr;
-
-void Game::LoadProgressCallback(float fraction, const char* label)
-{
-    if (activeGame) activeGame->DrawLoading(fraction, label);
 }
 
 // Ein einzelnes, sofort sichtbares Bild waehrend des Aufbaus.
